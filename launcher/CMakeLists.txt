@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.19)
+project(sm64_launcher CXX)
+add_executable(sm64 src/ngage.cpp src/ngage_application.cpp src/ngage_document.cpp src/ngage_appui.cpp src/ngage_appview.cpp)
+ngage_app(sm64 UID3 0x1000E942)
+target_compile_definitions(sm64 PRIVATE UID3=0x1000E942)
+target_link_libraries(sm64 PRIVATE avkon apparc eikcore cone euser fbscli ws32 bafl estlib)
+build_resource("${CMAKE_CURRENT_SOURCE_DIR}/res" sm64 "")
+build_aif("${CMAKE_CURRENT_SOURCE_DIR}/res" sm64 0x1000E942)
