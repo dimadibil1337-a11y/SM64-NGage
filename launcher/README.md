@@ -1,0 +1,1 @@
+Optional Symbian application wrapper. Supply a self-made, neutral `res/sm64.mbm` with the SDK's icon tooling, then configure the directory with the N-Gage toolchain. The `sm64.pkg` manifest is for packaging your own locally built executable and wrapper; do not redistribute compiled packages.
