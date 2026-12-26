@@ -1,0 +1,130 @@
+diff --git a/src/render/ngage/SDL_render_ngage.cpp b/src/render/ngage/SDL_render_ngage.cpp
+index d9cefc1a8..dab897aec 100644
+--- a/src/render/ngage/SDL_render_ngage.cpp
++++ b/src/render/ngage/SDL_render_ngage.cpp
+@@ -190,6 +190,8 @@ CRenderer::~CRenderer()
+ {
+     SDL_RemoveHintCallback(SDL_HINT_RENDER_NGAGE_SHOW_FPS, NGAGE_ShowFPSChanged, this);
+ 
++    delete iScreenGc;
++    iScreenGc = 0;
+     delete iRenderer;
+     iRenderer = 0;
+ 
+@@ -260,10 +262,8 @@ void CRenderer::ConstructL()
+         return;
+     }
+ 
+-    iDirectScreen = CDirectScreenAccess::NewL(
+-        iWsSession,
+-        *(iWsScreen),
+-        iWsWindow, *this);
++    error = iWsScreen->CreateContext(iScreenGc);
++    if (error != KErrNone) User::Leave(error);
+ 
+     // Select font.
+     TFontSpec fontSpec(_L("LatinBold12"), 12);
+@@ -283,34 +283,11 @@ void CRenderer::ConstructL()
+     iShowFPS = EFalse;
+     iSuspendScreenSaver = EFalse;
+ 
+-    if (!iDirectScreen->IsActive()) {
+-        TRAPD(err, iDirectScreen->StartL());
+-        if (KErrNone != err) {
+-            return;
+-        }
+-        iDirectScreen->ScreenDevice()->SetAutoUpdate(ETrue);
+-    }
+-
+     SDL_AddHintCallback(SDL_HINT_RENDER_NGAGE_SHOW_FPS, NGAGE_ShowFPSChanged, this);
+ }
+ 
+-void CRenderer::Restart(RDirectScreenAccess::TTerminationReasons aReason)
+-{
+-    if (!iDirectScreen->IsActive()) {
+-        TRAPD(err, iDirectScreen->StartL());
+-        if (KErrNone != err) {
+-            return;
+-        }
+-        iDirectScreen->ScreenDevice()->SetAutoUpdate(ETrue);
+-    }
+-}
+-
+-void CRenderer::AbortNow(RDirectScreenAccess::TTerminationReasons aReason)
+-{
+-    if (iDirectScreen->IsActive()) {
+-        iDirectScreen->Cancel();
+-    }
+-}
++void CRenderer::Restart(RDirectScreenAccess::TTerminationReasons aReason) {}
++void CRenderer::AbortNow(RDirectScreenAccess::TTerminationReasons aReason) {}
+ 
+ void CRenderer::Clear(TUint32 iColor)
+ {
+@@ -935,9 +912,10 @@ void CRenderer::Flip()
+         return;
+     }
+ 
+-    iRenderer->Gc()->UseFont(iFont);
++    if (!iScreenGc || !iRenderer->Bitmap() || !iRenderer->Gc()) return;
++    if (iFont) iRenderer->Gc()->UseFont(iFont);
+ 
+-    if (iShowFPS && iRenderer->Gc()) {
++    if (iShowFPS && iFont && iRenderer->Gc()) {
+         UpdateFPS();
+ 
+         TBuf<64> info;
+@@ -958,8 +936,15 @@ void CRenderer::Flip()
+         // This is a workaround that helps regulating the FPS.
+         iRenderer->Gc()->DrawText(_L(""), TPoint(0, 0));
+     }
+-    iRenderer->Gc()->DiscardFont();
+-    iRenderer->Flip(iDirectScreen);
++    if (iFont) iRenderer->Gc()->DiscardFont();
++    // Window-server drawing works without Direct Screen Access.
++    iWsWindow.Invalidate();
++    iWsWindow.BeginRedraw();
++    iScreenGc->Activate(iWsWindow);
++    iScreenGc->BitBlt(TPoint(0, 0), iRenderer->Bitmap());
++    iScreenGc->Deactivate();
++    iWsWindow.EndRedraw();
++    iWsSession.Flush();
+ 
+     // Keep the backlight on.
+     if (iSuspendScreenSaver) {
+@@ -1140,21 +1125,11 @@ void CRenderer::HandleEvent(const TWsEvent &aWsEvent)
+         break;
+     case EEventFocusGained:
+         DisableKeyBlocking();
+-        if (!iDirectScreen->IsActive()) {
+-            TRAPD(err, iDirectScreen->StartL());
+-            if (KErrNone != err) {
+-                return;
+-            }
+-            iDirectScreen->ScreenDevice()->SetAutoUpdate(ETrue);
+-            iIsFocused = ETrue;
+-        }
++        iIsFocused = ETrue;
+         Flip();
+         break;
+     case EEventFocusLost:
+     {
+-        if (iDirectScreen->IsActive()) {
+-            iDirectScreen->Cancel();
+-        }
+ 
+         iIsFocused = EFalse;
+         break;
+diff --git a/src/render/ngage/SDL_render_ngage_c.hpp b/src/render/ngage/SDL_render_ngage_c.hpp
+index b03220045..5bac6b7ef 100644
+--- a/src/render/ngage/SDL_render_ngage_c.hpp
++++ b/src/render/ngage/SDL_render_ngage_c.hpp
+@@ -68,7 +68,7 @@ class CRenderer : public MDirectScreenAccess
+ 
+     // Direct screen access.
+     CDirectScreenAccess *iDirectScreen;
+-    CFbsBitGc *iScreenGc;
++    CWindowGc *iScreenGc;
+     TBool iIsFocused;
+ 
+     // Window server session.
